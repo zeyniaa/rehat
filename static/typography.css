@@ -1,2 +1,2 @@
-/* All typography is local: no third-party font requests or tracking. */
-@font-face{font-family:Inter;src:local("Inter");font-display:swap}
+/* Inter is served locally; no font or analytics requests leave the browser. */
+@font-face{font-family:Inter;src:url('/static/fonts/inter-variable.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}

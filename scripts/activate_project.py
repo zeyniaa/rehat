@@ -1,4 +1,4 @@
-"""Activate the agreed JDS installation; stop only this task's owned preview."""
+"""Activate this installed checkout; stop only this project's owned preview."""
 import json
 import os
 import signal
@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 import urllib.request
 
-root = Path("/home/jds2/Medika")
+root = Path(__file__).resolve().parents[1]
 if not (root / ".runtime/dependencies.tar.gz").is_file():
     raise SystemExit("Medika dependencies have not finished installing.")
 preview_pid = Path("/tmp/medika-preview-runtime/server.pid")

@@ -1,6 +1,6 @@
-"""Install the prepared Medika checkout and isolated dependencies at its agreed path.
+"""Install the prepared checkout at an explicitly configured destination.
 
-This script writes outside Simpul and therefore requires host filesystem approval.
+Set MEDIKA_INSTALL_DIR to the installation directory before running this script.
 It never copies source configuration files or user uploads.
 """
 import os
@@ -9,7 +9,10 @@ from pathlib import Path
 
 os.umask(0o077)
 source = Path(__file__).resolve().parents[1]
-destination = Path("/home/jds2/Medika")
+install_dir = os.environ.get("MEDIKA_INSTALL_DIR")
+if not install_dir:
+    raise SystemExit("Set MEDIKA_INSTALL_DIR to the intended installation directory.")
+destination = Path(install_dir).expanduser().resolve()
 archive = Path("/tmp/medika-dependencies.tar.gz")
 if not archive.is_file():
     raise SystemExit("Prepared isolated dependencies were not found.")

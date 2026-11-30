@@ -1,17 +1,25 @@
 # Medika
 
-Ruang uji baseline surat sakit, berdiri di luar Simpul. Dashboard memakai palet
-teal `#0F766E`, biru `#2563EB`, mint `#D1FAE5`, putih `#F8FAFC`, garis `#E2E8F0`,
-dan teks `#1E293B`.
+Ruang uji baseline surat sakit, berdiri di luar Simpul. Dashboard bernama **Rehat**
+memakai palet Ocean teal dengan tombol jingga dan aksen kuning, latar putih
+dengan gradasi lembut, font Inter lokal,
+dan UI berbahasa Inggris. Folder
+proyek dan API tetap Medika. Dokumen, ringkasan model, dan teks bacaan tetap
+ditampilkan apa adanya, tanpa diterjemahkan oleh frontend.
 
 ## Baseline saat ini
 
-- Model: **qwen-38**, model yang tersedia pada layanan existing Simpul.
-- Alur: pembacaan PDF/OCR lokal → qwen-38 → pemeriksaan aturan Python.
-- Fine-tuning belum digunakan. Qwen3-VL dan model baru ditunda.
+- Model: **qwen-38**, model multimodal yang tersedia pada layanan existing Simpul.
+- Alur: preprocessing & render PDF lokal → `qwen-38` (vision `image_url`) → 12 pemeriksaan aturan Python → kesimpulan boolean `passed` (`True` / `False`).
+- Fine-tuning belum digunakan. Model baru dan fine-tuning ditunda.
 - DeepSeek tidak tersedia pada daftar model layanan saat integrasi diperiksa.
   Pemakaian qwen-38 dipilih langsung oleh pengguna.
 - Tidak ada pengajuan cuti, perubahan HR, atau penyalinan tabel pegawai.
+
+Jawaban model diberi batas 8192 token, termasuk penalaran dan JSON akhir. Jika
+layanan menandai jawaban terpotong, permintaan dicoba ulang satu kali dengan
+batas 16384 token memakai gambar dan prompt yang sama. Respons yang tetap
+terpotong dicatat sebagai kegagalan proses, bukan keputusan terhadap surat.
 
 ## Menjalankan
 
@@ -23,7 +31,7 @@ python3 -m venv .venv
 ./scripts/start.sh
 ```
 
-Pemasangan pada server JDS menyimpan arsip dependensi terisolasi di `.runtime/`.
+Pemasangan terisolasi dapat menyimpan arsip dependensi di `.runtime/`.
 Saat mulai, arsip dipulihkan ke cache disk lokal dengan pemeriksaan checksum;
 cache dapat dipulihkan lagi setelah pembersihan `/tmp` tanpa mengunduh ulang.
 `scripts/start.sh` mendukung arsip server maupun virtual environment. Alamat default adalah
@@ -33,69 +41,79 @@ melalui koneksi server yang sudah diautentikasi. Jangan membuka port secara publ
 Proses terpisah dapat dinyalakan dengan `python3 scripts/start_service.py`.
 PID dan log berada di `runtime/`. Ini bukan layanan otomatis saat reboot.
 
-Pada pemasangan server, backend dan proxy dikelola oleh
-`medika-backend.service` dan `medika-network.service` pada systemd pengguna.
-Sesuai permintaan pengguna, dashboard diakses melalui **HTTP tanpa login** pada
-antarmuka LAN. Alamatnya tersedia di `runtime/network/akses.txt` dan tidak disalin
-ke source. Backend tetap loopback dengan token internal; kredensial model tetap
-berada di server. Siapa pun yang dapat menjangkau port LAN tersebut dapat memakai
-fitur dan API Medika. Tidak ada pemisahan data per pengguna.
-Gunakan `systemctl --user restart medika-backend.service medika-network.service`
-untuk memulai ulang pemasangan ini; jangan menjalankan helper proses terpisah
-bersamaan dengan layanan systemd. Autostart terhubung ke `default.target`, dengan
-linger aktif agar layanan tidak bergantung pada sesi SSH.
+Detail pemasangan, alamat jaringan, dan pengelolaan proses disimpan dalam
+konfigurasi privat masing-masing lingkungan. Jalankan satu proses pemilik runtime;
+jangan menjalankan helper proses terpisah bersamaan dengan process manager.
 
-Konfigurasi model dibaca **di server** dari `.env` Simpul melalui
-`MEDIKA_SIMPUL_ENV`. Hanya pengaturan model yang digunakan. Kunci dan alamat
-layanan tidak disalin ke source Medika, respons API, atau browser.
-Untuk konfigurasi independen, gunakan variabel `MEDIKA_MODEL_URL`,
-`MEDIKA_MODEL_API_KEY`, dan `MEDIKA_MODEL_NAME` pada environment server.
-Jangan menyimpan nilai rahasia di berkas yang dilacak Git.
+Konfigurasi model dibaca **di server**. Isi `MEDIKA_MODEL_URL`,
+`MEDIKA_MODEL_API_KEY`, dan `MEDIKA_MODEL_NAME` melalui environment atau `.env`
+lokal yang diabaikan Git. Sebagai alternatif, `MEDIKA_SIMPUL_ENV` dapat menunjuk
+berkas konfigurasi provider privat berisi `MODEL_URL` dan `MODEL_API_KEY`.
+Tanpa pengaturan tersebut, fallback provider memakai `.env.provider` di folder
+proyek. Tidak ada path mesin tertentu yang dibundel dalam source.
+Lihat `.env.example` untuk nama pengaturan tanpa nilai rahasia.
 
-Untuk akses jaringan, proxy meneruskan token server `MEDIKA_ACCESS_TOKEN` ke
-backend. Token ini tidak dikirim ke browser. Pemasangan HTTP tanpa autentikasi
-LAN merupakan keputusan eksplisit pengguna; mode pengembangan bawaan tetap loopback.
+`MEDIKA_ACCESS_TOKEN` dapat digunakan untuk koneksi antara reverse proxy dan
+backend. Kredensial, alamat provider, dan token tersebut tidak dikirim ke browser.
 
 ## Menggunakan dashboard
 
-1. Tambahkan satu JPG, PNG, atau PDF. Maksimal 10 MB dan tiga halaman PDF.
-2. Pemeriksaan langsung berjalan dan menampilkan hasil beserta informasi surat.
-3. Buka **Lihat rincian** untuk alasan lengkap dan teks yang terbaca.
-4. Gunakan **Ganti file** untuk memeriksa file lain, atau **Hapus hasil** untuk
-   menghapus dokumen dan hasilnya melalui konfirmasi.
+1. Pilih **Add file** atau letakkan satu JPG, PNG, atau PDF. Maksimal 10 MB dan
+   tiga halaman PDF. Pemeriksaan langsung berjalan.
+2. Lihat **Check result** untuk keputusan boolean dan skor dari server.
+   Tampilan tidak menghitung ulang kriteria, skor, atau ambang kelulusan.
+   Hasil ditampilkan sebagai **Passed checks** atau **Did not pass checks**, dengan
+   ringkasan Qwen serta temuan per parameter pada **What informed this result**.
+   Parameter wajib dan pendukung menampilkan status serta poin dari server.
+3. Gunakan tab **Check result** dan **Extracted text** untuk membaca hasil atau
+   teks asli dengan tinggi panel penuh. Logo, nama file, dan tindakan berada
+   dalam satu baris atas. Pratinjau dokumen tetap di sebelah kiri pada desktop.
+4. Pada ponsel, gunakan tab **Document**, **Check result**, dan **Extracted text**.
+   Halaman mengikuti ukuran layar; cukup isi panel yang bergulir. Gunakan
+   **New file** untuk file lain atau **Delete
+   result** untuk menghapus unggahan dan hasil melalui konfirmasi.
 
 Antarmuka difokuskan pada tambah file dan hasil. Riwayat, ekspor, serta label
 penilai masih tersedia di API untuk pengembangan; tidak tampil pada halaman utama.
+Logo berada langsung pada latar gradasi dengan animasi masuk ringan. Status
+koneksi normal tidak ditampilkan; gangguan layanan tetap diberitahukan.
+Halaman awal memakai layout Balanced dengan judul ber-highlight, ilustrasi
+surat medis yang lebih besar, dan area unggah dalam dua kolom setara. Kedua
+kolom memakai tinggi bersama yang dibatasi agar area unggah tetap proporsional,
+termasuk pada layar laptop dan browser dengan skala tampilan lebih besar. Ilustrasi
+berulang lembut selama halaman unggah terbuka; preferensi reduced motion perangkat
+menonaktifkannya otomatis. Efek pemindaian mengikuti tahap pemrosesan sebenarnya.
+Baris langkah statis dan tombol jeda tidak ditampilkan.
+Penghapusan dikonfirmasi melalui popup Rehat dengan nama file, tombol Cancel,
+dan Delete file. Pembatalan tidak mengirim permintaan hapus; kegagalan hapus
+ditampilkan di popup dan hasil tetap tersedia untuk dicoba kembali.
+Animasi awal dan penambahan file mengikuti preferensi reduced motion. Persentase
+unggah berasal dari transfer sebenarnya; proses model memakai indikator tanpa
+persentase dan tidak ditunda untuk memperpanjang animasi.
+Pratinjau PDF dirender di browser memakai PDF.js yang disajikan dari proyek ini,
+tanpa mengirim dokumen ke penampil eksternal.
 
 Data disimpan privat di `runtime/`, tidak diunggah ke hosting pihak lain. Metadata
 pengujian memakai berkas JSON per pengujian dengan penggantian atomik, sehingga
 tidak bergantung pada penguncian SQLite di folder jaringan. Satu proses layanan
-Medika harus menjadi pemilik runtime ini. Teks
-dikirim ke layanan model existing yang dipilih server. Raw image tidak dikirim
-ke model dalam baseline ini. Tidak ada permintaan font, analitik, atau media eksternal.
+Medika harus menjadi pemilik runtime ini. Gambar halaman yang telah diproses
+dikirim ke layanan model existing (`qwen-38`) di server melalui `image_url`
+(tanpa RapidOCR lokal). Tidak ada permintaan font, analitik, atau media eksternal.
 
 ## Arti hasil
 
-- `pass`: lolos kriteria baseline administratif berdasarkan teks yang terbaca.
-- `fail`: jenis dokumen berbeda atau terdapat pertentangan periode hasil ekstraksi.
-- `needs_review`: pembacaan/bukti belum cukup atau masih ada ketidakpastian.
-- `failed` adalah **kegagalan proses**, bukan label pada surat.
+- `True` (`pass`): seluruh 12 kriteria pemeriksaan terpenuhi (kualitas gambar jelas & utuh, jenis dokumen surat sakit, identitas pasien & penerbit cocok transkrip, ada kutipan sakit, tanggal lengkap & valid di kalender, durasi inklusif konsisten dan ≤ 7 hari, tanggal terbit ±3 hari dari tanggal mulai, terlihat tanda tangan dokter & stempel fasilitas, serta tidak ada keraguan kritis).
+- `False` (`fail`): satu atau lebih dari 12 kriteria di atas tidak terpenuhi. Rincian checklist menunjukkan kriteria mana saja yang bernilai `True` atau `False`.
+- `failed` adalah **kegagalan proses** (jaringan/timeout/skema), bukan penilaian terhadap surat.
 
 `authenticity=not_verified` dan `tampering=not_assessed` selalu dinyatakan eksplisit.
-Tidak ada klaim asli/palsu, diagnosis benar, atau tanda tangan terautentikasi.
+Tidak ada klaim asli/palsu, diagnosis benar, atau tanda tangan terautentikasi secara hukum.
 Hasil tidak mengeksekusi penolakan izin HR.
 
-Kriteria `baseline-visual-v1` adalah kriteria eksperimen, bukan persyaratan hukum
-universal. Dokumen sakit perlu punya bukti pernyataan sakit/istirahat, pasien,
-penerbit, dan paling sedikit satu tanggal yang cukup terbaca untuk bisa lolos
-otomatis. Informasi tidak cukup memerlukan tinjauan. Periode memakai hitungan
-inklusif. Ketiadaan diagnosis, stempel, atau nomor izin bukan alasan otomatis gagal.
-
-Pencocokan identitas dan kutipan menggunakan teks lokal dengan normalisasi spasi.
-Tanggal masih merupakan hasil ekstraksi model; salah baca dapat memengaruhi
-pemeriksaan hitungan. Pembacaan teks asli PDF belum memverifikasi kesesuaiannya
-dengan tampilan visual PDF. Multi-halaman yang memuat dokumen berbeda dan teks
-tersembunyi memerlukan pengujian lebih lanjut. Baseline bukan pemeriksa forensik.
+Kriteria `medika-decision-v2` adalah kriteria eksperimen administratif & visual awal:
+- Pemeriksaan Nomor SIP dokter dan deteksi forensik manipulasi piksel belum diaktifkan.
+- Periode memakai hitungan inklusif dengan batas wajar `1–7` hari dan jarak tanggal terbit `±3` hari.
+- Pencocokan identitas dan kutipan menggunakan teks transkrip dengan normalisasi spasi.
 
 ## Evaluasi dan pengembangan berikutnya
 

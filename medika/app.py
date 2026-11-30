@@ -16,11 +16,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import Literal
 
-from .analysis import POLICY_VERSION, decide
+from .analysis import POLICY_VERSION
 from .config import ROOT, Settings
+from .directory import EntityDirectory
 from .documents import DocumentError, DocumentReader, inspect_document
 from .provider import BaselineProvider, ProviderError
 from .store import Store, now
+from .verifier import evaluate_prepared_document
 
 
 class Review(BaseModel):
@@ -28,12 +30,13 @@ class Review(BaseModel):
     note: str = Field(default="", max_length=1000)
 
 
-def create_app(settings: Settings | None = None, provider=None, reader=None):
+def create_app(settings: Settings | None = None, provider=None, reader=None, directory=None):
     settings = settings or Settings.load()
     settings.prepare()
     store = Store(settings.runtime)
     provider = provider or BaselineProvider(settings)
     reader = reader or DocumentReader()
+    directory = directory or EntityDirectory(settings)
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="medika-baseline")
     pending = threading.BoundedSemaphore(8)
     check_lock = threading.Lock()
@@ -80,7 +83,8 @@ def create_app(settings: Settings | None = None, provider=None, reader=None):
     @app.get("/api/health")
     def health():
         return {"name": "Medika", "provider": provider.public(), "policy_version": POLICY_VERSION,
-                "max_file_mb": 10, "max_pages": settings.max_pages, "storage": "server_private", "authenticity": "not_verified"}
+                "directory": directory.status(),
+                "max_file_mb": 10, "max_pages": settings.max_pages or None, "storage": "server_private", "authenticity": "not_verified"}
 
     @app.post("/api/provider/check")
     def provider_check():
@@ -99,20 +103,25 @@ def create_app(settings: Settings | None = None, provider=None, reader=None):
         started = time.monotonic()
         try:
             store.update(run_id, state="running", stage="reading")
-            text, method = reader.read(path.read_bytes(), document)
-            if len(text.strip()) < 25:
-                result = {"status": "needs_review", "passed": False, "fields": {}, "checks": [],
-                          "reasons": ["Teks belum cukup terbaca. Coba foto yang lebih jelas."],
-                          "authenticity": "not_verified", "tampering": "not_assessed", "policy_version": POLICY_VERSION}
-                store.update(run_id, state="completed", stage="completed", result=json.dumps(result), reader=method,
-                             ocr_text=text, metrics=json.dumps({"total_ms": round((time.monotonic()-started)*1000), "model_called": False}))
-                return
-            store.update(run_id, stage="analyzing", reader=method, ocr_text=text)
-            raw, metrics = provider.analyze(text)
-            store.update(run_id, stage="checking", model=provider.model)
-            result = decide(raw, text)
-            metrics.update({"total_ms": round((time.monotonic() - started) * 1000), "model_called": True})
-            store.update(run_id, state="completed", stage="completed", result=json.dumps(result, ensure_ascii=False), metrics=json.dumps(metrics))
+            prepared = reader.read(path.read_bytes(), document)
+            result, metrics = evaluate_prepared_document(
+                prepared,
+                provider,
+                directory,
+                on_analyzing=lambda: store.update(run_id, stage="analyzing", reader=prepared.method),
+                on_checking=lambda: store.update(run_id, stage="checking", model=provider.model),
+            )
+            transcribed = result["fields"].get("transcribed_text", "")
+            metrics["total_ms"] = round((time.monotonic() - started) * 1000)
+            store.update(
+                run_id,
+                state="completed",
+                stage="completed",
+                reader=prepared.method,
+                ocr_text=transcribed,
+                result=json.dumps(result, ensure_ascii=False),
+                metrics=json.dumps(metrics),
+            )
         except (ProviderError, DocumentError) as exc:
             store.update(run_id, state="failed", stage="failed", error=str(exc), model=provider.model or None)
         except Exception:

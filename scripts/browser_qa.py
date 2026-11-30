@@ -16,18 +16,23 @@ with sync_playwright() as p:
     response = page.goto(base, wait_until="networkidle")
     assert response.status == 200
     assert response.headers.get("www-authenticate") is None
-    page.get_by_text("Siap digunakan", exact=True).wait_for(timeout=30000)
-    assert page.get_by_role("button", name="Tambah file", exact=False).is_visible()
-    assert page.locator("#result-empty").is_visible()
-    assert page.locator("#file-preview").is_hidden()
-    assert page.get_by_role("navigation").count() == 0
-    for width, height, name in [(1440, 1000, "desktop"), (768, 1024, "tablet"), (390, 844, "mobile")]:
+    assert page.locator("#connection").count() == 0
+    assert page.locator(".brandbar").count() == 0
+    assert page.locator("#connection-notice").is_hidden()
+    assert page.title() == "Rehat · Document check"
+    assert page.locator("html").get_attribute("lang") == "en"
+    assert page.get_by_role("button", name="Add file", exact=True).is_visible()
+    assert page.locator("#result-view").is_hidden()
+    assert page.locator("footer").count() == 0
+    assert page.evaluate('document.fonts.check("14px Inter")')
+    for width, height, name in [(1440, 1000, "desktop"), (768, 1024, "tablet"), (390, 844, "mobile"), (320, 568, "small-mobile")]:
         page.set_viewport_size({"width": width, "height": height})
         assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")
+        assert not page.evaluate("document.documentElement.scrollHeight > innerHeight")
         page.screenshot(path=str(out / ("dashboard-" + name + ".png")), full_page=True)
     page.locator("#file-input").set_input_files({"name": "wrong.txt", "mimeType": "text/plain", "buffer": b"synthetic test"})
-    page.get_by_role("alert").get_by_text("Gunakan JPG, PNG, atau PDF.").wait_for()
-    assert page.locator("#result-empty").is_visible()
+    page.get_by_role("alert").get_by_text("Please use JPG, PNG, or PDF.").wait_for()
+    assert page.locator("#result-view").is_hidden()
     assert not errors, errors
     browser.close()
 print(json.dumps({"desktop": "passed", "tablet": "passed", "mobile": "passed", "file_validation": "passed", "console_errors": errors, "screenshots": str(out)}))
